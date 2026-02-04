@@ -20,7 +20,11 @@ Two image sources are supported:
 Search works in 50+ languages including:
 - English, Russian, Spanish, German, French, Chinese, Japanese, Korean, Portuguese, Italian, Dutch, Polish, Turkish, Arabic, Hindi
 
-Examples: `sofa`, `диван`, `sofá`, `Sofa` all find couch images.
+<details>
+<summary>Full list</summary>
+<br>
+ar (Arabic), bg (Bulgarian), ca (Catalan), cs (Czech), da (Danish), de (German), el (Greek), en (English), es (Spanish), et (Estonian), fa (Persian), fi (Finnish), fr (French), fr-ca (Canadian French), gl (Galician), gu (Gujarati), he (Hebrew), hi (Hindi), hr (Croatian), hu (Hungarian), hy (Armenian), id (Indonesian), it (Italian), ja (Japanese), ka (Georgian), ko (Korean), ku (Kurdish), lt (Lithuanian), lv (Latvian), mk (Macedonian), mn (Mongolian), mr (Marathi), ms (Malay), my (Burmese), nb (Norwegian Bokmål), nl (Dutch), pl (Polish), pt (Portuguese), pt-br (Brazilian Portuguese), ro (Romanian), ru (Russian), sk (Slovak), sl (Slovenian), sq (Albanian), sr (Serbian), sv (Swedish), th (Thai), tr (Turkish), uk (Ukrainian), ur (Urdu), vi (Vietnamese), zh-cn (Simplified Chinese), zh-tw (Traditional Chinese).
+</details>
 
 ## Setup
 

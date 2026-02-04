@@ -20,7 +20,11 @@
 Поиск работает на 50+ языках, включая:
 - Английский, русский, испанский, немецкий, французский, китайский, японский, корейский, португальский, итальянский, голландский, польский, турецкий, арабский, хинди
 
-Примеры: `sofa`, `диван`, `sofá`, `Sofa` — все найдут изображения диванов.
+<details>
+<summary>Full list</summary>
+<br>
+ar (Arabic), bg (Bulgarian), ca (Catalan), cs (Czech), da (Danish), de (German), el (Greek), en (English), es (Spanish), et (Estonian), fa (Persian), fi (Finnish), fr (French), fr-ca (Canadian French), gl (Galician), gu (Gujarati), he (Hebrew), hi (Hindi), hr (Croatian), hu (Hungarian), hy (Armenian), id (Indonesian), it (Italian), ja (Japanese), ka (Georgian), ko (Korean), ku (Kurdish), lt (Lithuanian), lv (Latvian), mk (Macedonian), mn (Mongolian), mr (Marathi), ms (Malay), my (Burmese), nb (Norwegian Bokmål), nl (Dutch), pl (Polish), pt (Portuguese), pt-br (Brazilian Portuguese), ro (Romanian), ru (Russian), sk (Slovak), sl (Slovenian), sq (Albanian), sr (Serbian), sv (Swedish), th (Thai), tr (Turkish), uk (Ukrainian), ur (Urdu), vi (Vietnamese), zh-cn (Simplified Chinese), zh-tw (Traditional Chinese).
+</details>
 
 ## Установка
 

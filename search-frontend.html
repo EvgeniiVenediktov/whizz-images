@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Search</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f0f0f;
+            color: #fff;
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 300;
+            margin-bottom: 0.5rem;
+        }
+        
+        .subtitle {
+            color: #888;
+            font-size: 0.9rem;
+        }
+        
+        .search-box {
+            position: relative;
+            max-width: 600px;
+            margin: 0 auto 2rem;
+        }
+        
+        .search-input {
+            width: 100%;
+            padding: 1rem 1.5rem;
+            font-size: 1.1rem;
+            border: 2px solid #333;
+            border-radius: 50px;
+            background: #1a1a1a;
+            color: #fff;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        
+        .search-input:focus {
+            border-color: #646cff;
+        }
+        
+        .search-input::placeholder {
+            color: #666;
+        }
+        
+        .suggestions {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 12px;
+            margin-top: 0.5rem;
+            overflow: hidden;
+            display: none;
+        }
+        
+        .suggestions.active { display: block; }
+        
+        .suggestion-item {
+            padding: 0.75rem 1.5rem;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        
+        .suggestion-item:hover {
+            background: #252525;
+        }
+        
+        .filters {
+            display: flex;
+            justify-content: center;
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        
+        .filter-btn {
+            padding: 0.5rem 1rem;
+            border: 1px solid #333;
+            border-radius: 20px;
+            background: transparent;
+            color: #888;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .filter-btn.active, .filter-btn:hover {
+            border-color: #646cff;
+            color: #646cff;
+        }
+        
+        .results-info {
+            text-align: center;
+            color: #666;
+            margin-bottom: 1rem;
+        }
+        
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+        
+        .image-card {
+            position: relative;
+            aspect-ratio: 1;
+            border-radius: 12px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        
+        .image-card:hover {
+            transform: scale(1.03);
+        }
+        
+        .image-card img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        .image-card .overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 1rem;
+            background: linear-gradient(transparent, rgba(0,0,0,0.8));
+        }
+        
+        .image-card .category {
+            font-weight: 500;
+            font-size: 0.9rem;
+        }
+        
+        .image-card .score {
+            font-size: 0.75rem;
+            color: #888;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 3rem;
+            color: #666;
+        }
+        
+        .no-results {
+            text-align: center;
+            padding: 3rem;
+            color: #666;
+        }
+        
+        /* Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.9);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .modal.active { display: flex; }
+        
+        .modal img {
+            max-width: 90vw;
+            max-height: 90vh;
+            border-radius: 8px;
+        }
+        
+        .modal-close {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: none;
+            border: none;
+            color: #fff;
+            font-size: 2rem;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Image Search</h1>
+            <p class="subtitle">Search across thousands of images using natural language</p>
+        </header>
+        
+        <div class="search-box">
+            <input 
+                type="text" 
+                class="search-input" 
+                placeholder="Search for anything... (try 'sofa', 'kitty', 'automobile')"
+                id="searchInput"
+            >
+            <div class="suggestions" id="suggestions"></div>
+        </div>
+        
+        <div class="filters">
+            <button class="filter-btn active" data-mode="hybrid">Hybrid</button>
+            <button class="filter-btn" data-mode="text">Text Only</button>
+            <button class="filter-btn" data-mode="semantic">Semantic</button>
+        </div>
+        
+        <div class="results-info" id="resultsInfo"></div>
+        <div class="results-grid" id="resultsGrid"></div>
+    </div>
+    
+    <div class="modal" id="modal">
+        <button class="modal-close" onclick="closeModal()">×</button>
+        <img id="modalImage" src="" alt="">
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000';
+        let currentMode = 'hybrid';
+        let debounceTimer;
+        
+        // Search input handler
+        const searchInput = document.getElementById('searchInput');
+        const suggestionsEl = document.getElementById('suggestions');
+        const resultsGrid = document.getElementById('resultsGrid');
+        const resultsInfo = document.getElementById('resultsInfo');
+        
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                const query = e.target.value.trim();
+                if (query.length > 0) {
+                    fetchSuggestions(query);
+                    search(query);
+                } else {
+                    suggestionsEl.classList.remove('active');
+                    resultsGrid.innerHTML = '';
+                    resultsInfo.textContent = '';
+                }
+            }, 300);
+        });
+        
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                suggestionsEl.classList.remove('active');
+                search(searchInput.value.trim());
+            }
+        });
+        
+        // Filter buttons
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentMode = btn.dataset.mode;
+                if (searchInput.value.trim()) {
+                    search(searchInput.value.trim());
+                }
+            });
+        });
+        
+        async function fetchSuggestions(query) {
+            try {
+                const res = await fetch(`${API_URL}/suggest?q=${encodeURIComponent(query)}`);
+                const data = await res.json();
+                
+                if (data.suggestions.length > 0) {
+                    suggestionsEl.innerHTML = data.suggestions
+                        .map(s => `<div class="suggestion-item" onclick="selectSuggestion('${s}')">${s}</div>`)
+                        .join('');
+                    suggestionsEl.classList.add('active');
+                } else {
+                    suggestionsEl.classList.remove('active');
+                }
+            } catch (err) {
+                console.error('Suggestion error:', err);
+            }
+        }
+        
+        function selectSuggestion(text) {
+            searchInput.value = text;
+            suggestionsEl.classList.remove('active');
+            search(text);
+        }
+        
+        async function search(query) {
+            if (!query) return;
+            
+            resultsGrid.innerHTML = '<div class="loading">Searching...</div>';
+            
+            try {
+                const res = await fetch(
+                    `${API_URL}/search?q=${encodeURIComponent(query)}&size=50&mode=${currentMode}`
+                );
+                const data = await res.json();
+                
+                resultsInfo.textContent = `Found ${data.total} images for "${query}"`;
+                
+                if (data.results.length === 0) {
+                    resultsGrid.innerHTML = '<div class="no-results">No images found</div>';
+                    return;
+                }
+                
+                resultsGrid.innerHTML = data.results.map(img => `
+                    <div class="image-card" onclick="openModal('${API_URL}${img.url}')">
+                        <img src="${API_URL}${img.url}" alt="${img.category}" loading="lazy">
+                        <div class="overlay">
+                            <div class="category">${img.category}</div>
+                            <div class="score">Score: ${img.score.toFixed(2)}</div>
+                        </div>
+                    </div>
+                `).join('');
+                
+            } catch (err) {
+                console.error('Search error:', err);
+                resultsGrid.innerHTML = '<div class="no-results">Error connecting to search server</div>';
+            }
+        }
+        
+        function openModal(src) {
+            document.getElementById('modalImage').src = src;
+            document.getElementById('modal').classList.add('active');
+        }
+        
+        function closeModal() {
+            document.getElementById('modal').classList.remove('active');
+        }
+        
+        document.getElementById('modal').addEventListener('click', (e) => {
+            if (e.target.id === 'modal') closeModal();
+        });
+        
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+        
+        // Close suggestions when clicking outside
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.search-box')) {
+                suggestionsEl.classList.remove('active');
+            }
+        });
+    </script>
+</body>
+</html>

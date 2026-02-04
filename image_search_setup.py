@@ -1,45 +1,47 @@
 """
 Image Search Engine Setup
-Uses Elasticsearch with synonyms + semantic embeddings for hybrid search.
+Indexes both Open Images and Unsplash datasets into Elasticsearch.
 """
 
 import json
 import os
+import csv
 from pathlib import Path
 from elasticsearch import Elasticsearch, helpers
 from sentence_transformers import SentenceTransformer
+from tqdm import tqdm
 
 # Configuration
 ES_HOST = "http://localhost:9200"
 INDEX_NAME = "images"
-IMAGES_DIR = "images"
-SYNONYMS_FILES = ["synonyms_part1.json", "synonyms_part2.json"]
-# Multilingual model - supports 50+ languages including EN, RU, ES, DE
-EMBEDDING_MODEL = "paraphrase-multilingual-mpnet-base-v2"  # 768 dims
+SYNONYMS_FILE = "synonyms.json"
+
+# Open Images
+OPEN_IMAGES_DIR = "images"
+
+# Unsplash
+UNSPLASH_IMAGES_DIR = "unsplash_images"
+UNSPLASH_METADATA = "unsplash_data/unsplash_metadata.csv"
+
+# Multilingual model
+EMBEDDING_MODEL = "paraphrase-multilingual-mpnet-base-v2"
 
 
 def load_synonyms() -> dict[str, list[str]]:
-    """Load and merge synonym files."""
-    synonyms = {}
-    for f in SYNONYMS_FILES:
-        if os.path.exists(f):
-            with open(f) as file:
-                synonyms.update(json.load(file))
-    return synonyms
+    """Load synonyms file."""
+    if os.path.exists(SYNONYMS_FILE):
+        with open(SYNONYMS_FILE) as f:
+            return json.load(f)
+    print(f"Warning: {SYNONYMS_FILE} not found")
+    return {}
 
 
 def build_synonym_filter(synonyms: dict[str, list[str]]) -> list[str]:
-    """
-    Convert synonyms dict to Elasticsearch synonym format.
-    Format: "synonym1, synonym2, synonym3 => canonical_name"
-    """
+    """Convert synonyms dict to Elasticsearch synonym format."""
     rules = []
     for category, syns in synonyms.items():
-        # Normalize category name
         canonical = category.replace("_", " ").lower()
-        # All synonyms point to canonical + keep original
         all_terms = [canonical] + [s.lower() for s in syns]
-        # Elasticsearch format: comma-separated terms => canonical
         rule = f"{', '.join(all_terms)} => {canonical}"
         rules.append(rule)
     return rules
@@ -66,11 +68,7 @@ def create_index(es: Elasticsearch, synonyms: dict[str, list[str]]):
             "analyzer": {
                 "synonym_analyzer": {
                     "tokenizer": "standard",
-                    "filter": [
-                        "lowercase",
-                        "synonym_filter",
-                        "english_stemmer"
-                    ]
+                    "filter": ["lowercase", "synonym_filter", "english_stemmer"]
                 },
                 "standard_analyzer": {
                     "tokenizer": "standard",
@@ -82,42 +80,29 @@ def create_index(es: Elasticsearch, synonyms: dict[str, list[str]]):
     
     mappings = {
         "properties": {
-            # Core fields
             "image_id": {"type": "keyword"},
             "filename": {"type": "keyword"},
             "path": {"type": "keyword"},
-            
-            # Category - searchable with synonyms
             "category": {
                 "type": "text",
                 "analyzer": "synonym_analyzer",
                 "search_analyzer": "synonym_analyzer",
-                "fields": {
-                    "raw": {"type": "keyword"}
-                }
+                "fields": {"raw": {"type": "keyword"}}
             },
-            
-            # All searchable terms (category + synonyms combined)
             "search_terms": {
                 "type": "text",
                 "analyzer": "standard_analyzer"
             },
-            
-            # Dense vector for semantic search (multilingual)
             "embedding": {
                 "type": "dense_vector",
                 "dims": 768,
                 "index": True,
                 "similarity": "cosine"
             },
-            
-            # Metadata
-            "score": {"type": "float"},  # Selection score from downloader
-            "created_at": {"type": "date"}
+            "source": {"type": "keyword"}
         }
     }
     
-    # Delete if exists
     if es.indices.exists(index=INDEX_NAME):
         es.indices.delete(index=INDEX_NAME)
         print(f"Deleted existing index: {INDEX_NAME}")
@@ -131,130 +116,139 @@ def generate_embedding(model: SentenceTransformer, text: str) -> list[float]:
     return model.encode(text, normalize_embeddings=True).tolist()
 
 
-def index_images(es: Elasticsearch, synonyms: dict[str, list[str]], model: SentenceTransformer):
-    """Index all images from the images directory."""
+def index_open_images(es: Elasticsearch, synonyms: dict[str, list[str]], model: SentenceTransformer):
+    """Index Open Images dataset."""
+    print("\nIndexing Open Images...")
     
-    def generate_docs():
-        images_path = Path(IMAGES_DIR)
+    if not os.path.exists(OPEN_IMAGES_DIR):
+        print(f"  Directory not found: {OPEN_IMAGES_DIR}")
+        return 0
+    
+    docs = []
+    images_path = Path(OPEN_IMAGES_DIR)
+    
+    categories = [d for d in images_path.iterdir() if d.is_dir()]
+    print(f"  Found {len(categories)} categories")
+    
+    for category_dir in tqdm(categories, desc="  Processing categories"):
+        category = category_dir.name.replace("_", " ")
+        category_key = category_dir.name
+        syns = synonyms.get(category_key, [])
+        search_terms = " ".join([category] + syns)
+        embedding = generate_embedding(model, search_terms)
         
-        for category_dir in images_path.iterdir():
-            if not category_dir.is_dir():
+        for img_file in category_dir.glob("*.jpg"):
+            docs.append({
+                "_index": INDEX_NAME,
+                "_id": f"oi_{img_file.stem}",
+                "_source": {
+                    "image_id": img_file.stem,
+                    "filename": img_file.name,
+                    "path": str(img_file),
+                    "category": category,
+                    "search_terms": search_terms,
+                    "embedding": embedding,
+                    "source": "open_images"
+                }
+            })
+    
+    if docs:
+        print(f"  Indexing {len(docs)} images...")
+        success, errors = helpers.bulk(es, docs, chunk_size=500, raise_on_error=False)
+        print(f"  Indexed {success} images")
+        return success
+    else:
+        print("  No images found")
+        return 0
+
+
+def index_unsplash(es: Elasticsearch, model: SentenceTransformer):
+    """Index Unsplash dataset."""
+    print("\nIndexing Unsplash...")
+    
+    if not os.path.exists(UNSPLASH_METADATA):
+        print(f"  Metadata not found: {UNSPLASH_METADATA}")
+        return 0
+    
+    if not os.path.exists(UNSPLASH_IMAGES_DIR):
+        print(f"  Images directory not found: {UNSPLASH_IMAGES_DIR}")
+        return 0
+    
+    # Count total rows for progress bar
+    with open(UNSPLASH_METADATA, 'r', encoding='utf-8') as f:
+        total = sum(1 for _ in f) - 1
+    
+    docs = []
+    skipped = 0
+    
+    with open(UNSPLASH_METADATA, 'r', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        
+        for row in tqdm(reader, total=total, desc="  Processing photos"):
+            photo_id = row['photo_id']
+            img_path = Path(UNSPLASH_IMAGES_DIR) / f"{photo_id}.jpg"
+            
+            if not img_path.exists():
+                skipped += 1
                 continue
             
-            # Get category name and synonyms
-            category = category_dir.name.replace("_", " ")
-            category_key = category_dir.name
-            syns = synonyms.get(category_key, [])
+            keywords = row['keywords'].split('|') if row.get('keywords') else []
+            description = row.get('description', '') or ''
+            ai_description = row.get('ai_description', '') or ''
             
-            # Combine all search terms
-            search_terms = " ".join([category] + syns)
+            search_terms = " ".join(keywords + [description, ai_description])
+            search_terms = " ".join(search_terms.split())
             
-            # Generate embedding for category + synonyms
+            if not search_terms.strip():
+                skipped += 1
+                continue
+            
+            category = keywords[0] if keywords else "uncategorized"
             embedding = generate_embedding(model, search_terms)
             
-            for img_file in category_dir.glob("*.jpg"):
-                yield {
-                    "_index": INDEX_NAME,
-                    "_id": img_file.stem,
-                    "_source": {
-                        "image_id": img_file.stem,
-                        "filename": img_file.name,
-                        "path": str(img_file),
-                        "category": category,
-                        "search_terms": search_terms,
-                        "embedding": embedding,
-                    }
+            docs.append({
+                "_index": INDEX_NAME,
+                "_id": f"us_{photo_id}",
+                "_source": {
+                    "image_id": photo_id,
+                    "filename": img_path.name,
+                    "path": str(img_path),
+                    "category": category,
+                    "search_terms": search_terms,
+                    "embedding": embedding,
+                    "source": "unsplash"
                 }
+            })
     
-    # Bulk index
-    success, errors = helpers.bulk(es, generate_docs(), chunk_size=500, raise_on_error=False)
-    print(f"Indexed {success} images, {len(errors) if errors else 0} errors")
-
-
-def search_images(
-    es: Elasticsearch,
-    model: SentenceTransformer,
-    query: str,
-    size: int = 20,
-    hybrid: bool = True
-) -> list[dict]:
-    """
-    Search images using hybrid approach:
-    - BM25 text search with synonyms
-    - Semantic vector search
-    - Combined scoring
-    """
+    print(f"  Prepared {len(docs)} docs, skipped {skipped}")
     
-    if hybrid:
-        # Generate query embedding
-        query_embedding = generate_embedding(model, query)
-        
-        # Hybrid query: combine text + vector
-        search_query = {
-            "size": size,
-            "query": {
-                "bool": {
-                    "should": [
-                        # Text search with synonyms (boosted)
-                        {
-                            "multi_match": {
-                                "query": query,
-                                "fields": ["category^3", "search_terms"],
-                                "type": "best_fields",
-                                "boost": 1.5
-                            }
-                        },
-                        # Semantic search
-                        {
-                            "script_score": {
-                                "query": {"match_all": {}},
-                                "script": {
-                                    "source": "cosineSimilarity(params.query_vector, 'embedding') + 1.0",
-                                    "params": {"query_vector": query_embedding}
-                                },
-                                "boost": 1.0
-                            }
-                        }
-                    ]
-                }
-            }
-        }
+    if docs:
+        print(f"  Indexing {len(docs)} images...")
+        success, errors = helpers.bulk(es, docs, chunk_size=500, raise_on_error=False)
+        print(f"  Indexed {success} images")
+        return success
     else:
-        # Text-only search
-        search_query = {
-            "size": size,
-            "query": {
-                "multi_match": {
-                    "query": query,
-                    "fields": ["category^3", "search_terms"],
-                    "type": "best_fields"
-                }
-            }
-        }
-    
-    results = es.search(index=INDEX_NAME, body=search_query)
-    
-    return [
-        {
-            "image_id": hit["_source"]["image_id"],
-            "category": hit["_source"]["category"],
-            "path": hit["_source"]["path"],
-            "score": hit["_score"]
-        }
-        for hit in results["hits"]["hits"]
-    ]
+        print("  No images to index")
+        return 0
 
 
 def main():
     print("=== Image Search Engine Setup ===\n")
     
     # Connect to Elasticsearch
-    es = Elasticsearch(ES_HOST)
-    if not es.ping():
+    try:
+        es = Elasticsearch(
+            ES_HOST,
+            verify_certs=False,
+            ssl_show_warn=False,
+            request_timeout=30
+        )
+        info = es.info()
+        print(f"Connected to Elasticsearch {info['version']['number']}")
+    except Exception as e:
         print(f"Cannot connect to Elasticsearch at {ES_HOST}")
-        print("Start it with: docker run -d -p 9200:9200 -e 'discovery.type=single-node' elasticsearch:8.11.0")
+        print(f"Error: {e}")
         return
-    print("Connected to Elasticsearch")
     
     # Load synonyms
     print("\nLoading synonyms...")
@@ -270,18 +264,14 @@ def main():
     model = SentenceTransformer(EMBEDDING_MODEL)
     print(f"Loaded {EMBEDDING_MODEL}")
     
-    # Index images
-    print("\nIndexing images...")
-    index_images(es, synonyms, model)
+    # Index both sources
+    oi_count = index_open_images(es, synonyms, model)
+    us_count = index_unsplash(es, model)
     
-    print("\n=== Setup Complete ===")
-    print("\nTest searches:")
-    
-    # Test searches
-    test_queries = ["sofa", "kitty", "automobile", "spectacles", "fridge"]
-    for q in test_queries:
-        results = search_images(es, model, q, size=3)
-        print(f"\n'{q}' -> {[r['category'] for r in results]}")
+    print(f"\n=== Done ===")
+    print(f"Open Images: {oi_count}")
+    print(f"Unsplash: {us_count}")
+    print(f"Total: {oi_count + us_count}")
 
 
 if __name__ == "__main__":

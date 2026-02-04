@@ -24,6 +24,7 @@ DEFAULT_IMAGES_PER_LABEL = 15
 # Categories to exclude
 EXCLUDED_CATEGORIES = {
     "Bathtub",
+    "Brassiere",
     "Miniskirt",
     "Swimwear",
 }

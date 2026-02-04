@@ -2,7 +2,7 @@
 FastAPI Search Server
 Provides REST API for image search.
 """
-
+import os
 from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,7 +15,8 @@ from pathlib import Path
 # Config
 ES_HOST = "http://localhost:9200"
 INDEX_NAME = "images"
-IMAGES_DIR = "images"
+OPEN_IMAGES_DIR = "images"
+UNSPLASH_IMAGES_DIR = "unsplash_images"
 # Multilingual model - supports 50+ languages including EN, RU, ES, DE
 EMBEDDING_MODEL = "paraphrase-multilingual-mpnet-base-v2"
 
@@ -28,8 +29,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Serve images statically
-app.mount("/images", StaticFiles(directory=IMAGES_DIR), name="images")
+# Serve images statically (only mount if directories exist)
+if os.path.exists(OPEN_IMAGES_DIR):
+    app.mount("/images/open_images", StaticFiles(directory=OPEN_IMAGES_DIR), name="open_images")
+if os.path.exists(UNSPLASH_IMAGES_DIR):
+    app.mount("/images/unsplash", StaticFiles(directory=UNSPLASH_IMAGES_DIR), name="unsplash")
 
 # Global instances (loaded on startup)
 es: Elasticsearch = None
@@ -42,6 +46,7 @@ class SearchResult(BaseModel):
     path: str
     url: str
     score: float
+    source: str
 
 
 class SearchResponse(BaseModel):
@@ -130,12 +135,21 @@ async def search(
     results = []
     for hit in response["hits"]["hits"]:
         src = hit["_source"]
+        source = src.get("source", "open_images")
+        
+        # Build URL based on source
+        if source == "unsplash":
+            url = f"/images/unsplash/{src['filename']}"
+        else:
+            url = f"/images/open_images/{src['path'].replace('images/', '')}"
+        
         results.append(SearchResult(
             image_id=src["image_id"],
             category=src["category"],
             path=src["path"],
-            url=f"/images/{src['path'].replace('images/', '')}",
-            score=hit["_score"]
+            url=url,
+            score=hit["_score"],
+            source=source
         ))
     
     return SearchResponse(

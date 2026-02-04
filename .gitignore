@@ -2,3 +2,6 @@
 __pycache__
 images/
 open_images_data
+selected_images.csv
+unsplash_data
+unsplash_images
